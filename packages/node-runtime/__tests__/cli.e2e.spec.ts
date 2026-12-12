@@ -1,5 +1,6 @@
 import { join, resolve } from 'path';
 import { execa } from 'execa';
+import { CLI_PRELOAD } from '../../core/__tests__/setup.js';
 
 /* ------------------------------------------------------------------ */
 /*  Paths & runtime selector                                           */
@@ -13,7 +14,7 @@ const run = (args: string | string[], input?: string | Buffer) => {
   const arr = Array.isArray(args) ? args : [args];
   if (isBun) {
     // Bun supports TS out of the box
-    return execa('bun', [CLI, ...arr], { input, encoding: 'utf8' });
+    return execa('bun', [...CLI_PRELOAD, CLI, ...arr], { input, encoding: 'utf8' });
   } else {
     // Node needs the loader flag for ESM TS
     return execa('node', ['--loader', NODE_LOADER, CLI, ...arr], {
@@ -28,6 +29,18 @@ const run = (args: string | string[], input?: string | Buffer) => {
 /*  Tests                                                              */
 /* ------------------------------------------------------------------ */
 describe('cryptit (CLI)', () => {
+  it.each(['8', '127'])('accepts scheme ID %s but requires registration', async scheme => {
+    await expect(Promise.resolve(run(['encrypt-text', 'hello', '--pass', 'pw', '--scheme', scheme])))
+      .rejects.toMatchObject({ stderr: expect.stringContaining(`Unknown scheme: ${scheme}`) });
+  });
+
+  it.each(['-1', '128', '1.5'])('rejects scheme ID %s outside the header range', async scheme => {
+    await expect(Promise.resolve(run(['encrypt-text', 'hello', '--pass', 'pw', '--scheme', scheme])))
+      .rejects.toMatchObject({
+        stderr: expect.stringContaining('Scheme ID must be an integer between 0 and 127'),
+      });
+  });
+
   it('encrypt-text | decrypt-text round-trip', async () => {
     const enc = await run(['encrypt-text', 'hello', '--pass', 'pw']);
     expect(enc.stdout).toMatch(/^[A-Za-z0-9+/]+=*$/);
